@@ -26,6 +26,14 @@ test("Chotu tone is opt-in and matches the training conventions", async () => {
   assert.equal(await uccharan.phonemize("广场", { lang: "cmn", profile: "kokoro", chotuTone: true }), "kwa↗ŋꭧʰa↓ŋ");
   assert.equal(uccharan.phonemizeSync("什么时候", { lang: "cmn", profile: "kokoro", chotuTone: true }), "ʂə↗nmɤʂɨ↗xou");
   assert.equal(uccharan.phonemizeSync("200 grams", { lang: "cmn", profile: "kokoro", chotuTone: true }), "ɚ↘pai↓ ɡɹˈæmz");
+  assert.equal(uccharan.phonemizeSync("都会来", { lang: "cmn", profile: "kokoro", chotuTone: true }), "tou→xwei↘ lai↗");
+  assert.equal(uccharan.phonemizeSync("大都会", { lang: "cmn", profile: "kokoro", chotuTone: true }), "ta↘tu→xwei↘");
+  assert.equal(uccharan.phonemizeSync("朋友们好", { lang: "cmn", profile: "kokoro", chotuTone: true }), "pʰə↗ŋjoumən xau↓");
+  assert.equal(uccharan.phonemizeSync("小朋友们好", { lang: "cmn", profile: "kokoro", chotuTone: true }), "ɕjau↓ pʰə↗ŋjou↓mən xau↓");
+  assert.equal(
+    uccharan.phonemizeSync("1775-1817", { lang: "cmn", profile: "kokoro", chotuTone: true }),
+    "i↘ʨʰjɛ→nʨʰi→pai↓ ʨʰi→ʂɨ↗u↓i↘ʨʰjɛ→npa→pai↓ i↘ʂɨ↗ʨʰi→",
+  );
 });
 
 test("languages and code mixing", async () => {
