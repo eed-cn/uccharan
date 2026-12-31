@@ -970,6 +970,100 @@ fn chotu_tone_rules(words: &mut [Word]) {
     }
 }
 
+/// The official frontend's jieba split reads 都 in 都会 as dōu in ordinary
+/// contexts (都会来/都会有), but keeps dū in the noun uses 大都会 and 都会区.
+/// This is a lexical polyphone, not a tone-sandhi rule.
+fn chotu_duhui_rules(t: &Tables<'_>, words: &mut [Word]) {
+    // Pinyin `dou` is the unaspirated [t] of 都 (dōu); `tou` would be [tʰ].
+    let Some(tou) = t.reading_of("dou", 1) else {
+        return;
+    };
+    let mut fixes = Vec::new();
+    for (wi, w) in words.iter().enumerate() {
+        for (ci, &ch) in w.chars.iter().enumerate() {
+            if ch != '都' {
+                continue;
+            }
+            let next = w
+                .chars
+                .get(ci + 1)
+                .copied()
+                .or_else(|| words.get(wi + 1).and_then(|n| n.chars.first()).copied());
+            if !matches!(next, Some('会') | Some('會')) {
+                continue;
+            }
+            let prev = if ci > 0 {
+                w.chars.get(ci - 1).copied()
+            } else {
+                words
+                    .get(wi.wrapping_sub(1))
+                    .and_then(|p| p.chars.last())
+                    .copied()
+            };
+            let after = if ci + 2 < w.chars.len() {
+                w.chars.get(ci + 2).copied()
+            } else if ci + 1 < w.chars.len() {
+                words.get(wi + 1).and_then(|n| n.chars.first()).copied()
+            } else {
+                words
+                    .get(wi + 1)
+                    .and_then(|n| n.chars.get(1))
+                    .copied()
+                    .or_else(|| words.get(wi + 2).and_then(|n| n.chars.first()).copied())
+            };
+            if prev == Some('大') || matches!(after, Some('区') | Some('區')) {
+                continue;
+            }
+            fixes.push((wi, ci));
+        }
+    }
+    for (wi, ci) in fixes {
+        if let Some(syl) = words[wi].syls.get_mut(ci) {
+            syl.id = tou;
+        }
+    }
+}
+
+/// Small lexical readings where the official jieba split differs from the
+/// Kokoro readings: 朋友们 (but not 小朋友们/男朋友们/女朋友们/老朋友们),
+/// 干嘛 (嘛 má), and 合得来 (得 dé).
+fn chotu_lexical_rules(words: &mut [Word]) {
+    let chars: Vec<char> = words.iter().flat_map(|w| w.chars.iter().copied()).collect();
+    let positions: Vec<(usize, usize)> = words
+        .iter()
+        .enumerate()
+        .flat_map(|(wi, w)| (0..w.chars.len()).map(move |si| (wi, si)))
+        .collect();
+    let mut tone_fixes: Vec<(usize, usize, u8)> = Vec::new();
+    for k in 0..chars.len() {
+        if chars[k] == '朋' && chars.get(k + 1) == Some(&'友') && chars.get(k + 2) == Some(&'们')
+        {
+            let prev = k.checked_sub(1).and_then(|p| chars.get(p)).copied();
+            if !matches!(prev, Some('小') | Some('男') | Some('女') | Some('老')) {
+                if let Some(&(wi, si)) = positions.get(k + 1) {
+                    tone_fixes.push((wi, si, 5));
+                }
+            }
+        }
+        if chars[k] == '干' && chars.get(k + 1) == Some(&'嘛') {
+            if let Some(&(wi, si)) = positions.get(k + 1) {
+                tone_fixes.push((wi, si, 2));
+            }
+        }
+        if chars[k] == '合' && chars.get(k + 1) == Some(&'得') && chars.get(k + 2) == Some(&'来')
+        {
+            if let Some(&(wi, si)) = positions.get(k + 1) {
+                tone_fixes.push((wi, si, 2));
+            }
+        }
+    }
+    for (wi, si, tone) in tone_fixes {
+        if let Some(syl) = words[wi].syls.get_mut(si) {
+            syl.set_tone(tone);
+        }
+    }
+}
+
 /// output of misaki's Chinese front end as kokoro builds it for Kokoro-82M
 /// (jieba's words, each word's syllables written together with no tone
 /// sandhi beyond the lexical 一 and 不, words separated by spaces,
@@ -1032,6 +1126,8 @@ pub fn misaki(
                         }
                     }
                 }
+                chotu_duhui_rules(&t, &mut words);
+                chotu_lexical_rules(&mut words);
                 chotu_tone_rules(&mut words);
                 for (k, w) in words.iter().enumerate() {
                     if k > 0 {

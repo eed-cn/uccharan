@@ -49,12 +49,36 @@ fn chotu_tone_opt_in_matches_training_conventions() {
     // them as one word.
     assert!(k("有时候").ends_with("xou↘"));
     assert!(k("小朋友").ends_with("ŋjou↓"));
+    // Lexical readings and numeric ranges where official jieba differs from
+    // Kokoro's isolated readings.
+    assert_eq!(k("朋友们好"), "pʰə↗ŋjoumənxau↓");
+    assert_eq!(k("小朋友们好"), "ɕjau↓pʰə↗ŋjou↓mənxau↓");
+    assert_eq!(k("好朋友们"), "xau↓pʰə↗ŋjoumən");
+    assert_eq!(k("干嘛不骂"), "ka↘nma↗pu↗ma↘");
+    assert_eq!(k("合得来"), "xɤ↗tɤ↗lai↗");
+    assert_eq!(k("都会来"), "tou→xwei↘lai↗");
+    assert_eq!(k("大都会"), "ta↘tu→xwei↘");
+    assert_eq!(k("都会区"), "tu→xwei↘ʨʰy→");
+    assert_eq!(k("都会圈"), "tou→xwei↘ʨʰɥɛ→n");
+    assert_eq!(
+        k("1775-1817"),
+        "i↘ʨʰjɛ→nʨʰi→pai↓ʨʰi→ʂɨ↗u↓i↘ʨʰjɛ→npa→pai↓i↘ʂɨ↗ʨʰi→"
+    );
+    assert_eq!(
+        k("1882--1944"),
+        "i↘ʨʰjɛ→npa→pai↓pa→ʂɨ↗ɚ↘i↘ʨʰjɛ→nʨjou↗pai↓sɨ↘ʂɨ↗sɨ↘"
+    );
+    assert_eq!(k("19-20世纪"), "ʂɨ↗ʨjou↓ɚ↘ʂɨ↗ʂɨ↘ʨi↘");
+    assert_eq!(k("2005-2014"), "ɚ↘ʨʰjɛ→nli↗ŋu↓ɚ↘ʨʰjɛ→nli↗ŋi↘ʂɨ↗sɨ↘");
     // Default Kokoro path must not change when the option is off.
     let base = Phonemizer::new();
     assert_eq!(
         base.render("广场", &Options::new(Lang::Cmn), Profile::Kokoro, true),
         "kwa↓ŋꭧʰa↓ŋ"
     );
+    assert!(base
+        .render("都会来", &Options::new(Lang::Cmn), Profile::Kokoro, true)
+        .contains("tu→xwei↘"));
 }
 
 #[test]
