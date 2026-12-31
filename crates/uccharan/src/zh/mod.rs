@@ -865,6 +865,12 @@ const CHOTU_NEUTRAL_SECOND: &[&str] = &[
     "名字", "声音", "太阳", "月亮", "先生", "学生", "医生", "我们", "你们", "他们", "她们", "它们",
 ];
 
+/// Fused words that the official frontend's jieba split still neutralises the
+/// final neutral-second word for (什么|时候, 不|知道). General suffixes such as
+/// 有时候 / 小时候 are single jieba words in the official output and keep their
+/// full tone, so only these lexical forms are matched.
+const CHOTU_NEUTRAL_SUFFIX: &[&str] = &["什么时候", "不知道"];
+
 /// Words whose 一 keeps its first tone in the official Python frontend.
 const CHOTU_YI_KEEP_FIRST: &[&str] = &[
     "第一", "第二", "第三", "统一", "之一", "唯一", "单一", "一一",
@@ -876,8 +882,15 @@ const CHOTU_YI_KEEP_FIRST: &[&str] = &[
 /// opt-in Chotu mode can reproduce training-label readings.
 fn chotu_tone_rules(words: &mut [Word]) {
     for w in words.iter_mut() {
-        if w.syls.len() == 2 && CHOTU_NEUTRAL_SECOND.contains(&w.text.as_str()) {
-            w.syls[1].set_tone(5);
+        let neutral = if w.syls.len() == 2 && CHOTU_NEUTRAL_SECOND.contains(&w.text.as_str()) {
+            true
+        } else {
+            w.syls.len() > 2 && CHOTU_NEUTRAL_SUFFIX.contains(&w.text.as_str())
+        };
+        if neutral {
+            if let Some(last) = w.syls.last_mut() {
+                last.set_tone(5);
+            }
         }
     }
 
@@ -975,7 +988,12 @@ pub fn misaki(
     let wide: String = text.chars().map(fullwidth).collect();
     let mut s = String::with_capacity(wide.len() + 16);
     let mut at = 0;
-    for p in norm::pieces(&wide, norm::Style::Natural { yao: false }) {
+    let number_style = if chotu_tone {
+        norm::Style::Chotu
+    } else {
+        norm::Style::Natural { yao: false }
+    };
+    for p in norm::pieces(&wide, number_style) {
         s.push_str(&wide[at..p.range.start]);
         s.push_str(&p.words);
         at = p.range.end;

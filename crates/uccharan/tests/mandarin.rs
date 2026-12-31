@@ -40,6 +40,15 @@ fn chotu_tone_opt_in_matches_training_conventions() {
     // Official English acronym spelling in mixed text.
     assert!(k("请打开 PDF 文件").contains("pˈidˌiˌɛf"));
     assert!(k("请用 CPU 和 GPU").contains("sˈipˌijˌu"));
+    // Chotu number readings use 二 (二百/二千), matching the training labels,
+    // and fused jieba-split neutral words keep their neutral final tone.
+    assert!(k("200 grams").contains("ɚ↘pai↓"));
+    assert_eq!(k("什么时候"), "ʂə↗nmɤʂɨ↗xou");
+    assert_eq!(k("不知道"), "pu↘ꭧɨ→tau");
+    // General 时候/知道 suffix words are not neutralised when official keeps
+    // them as one word.
+    assert!(k("有时候").ends_with("xou↘"));
+    assert!(k("小朋友").ends_with("ŋjou↓"));
     // Default Kokoro path must not change when the option is off.
     let base = Phonemizer::new();
     assert_eq!(

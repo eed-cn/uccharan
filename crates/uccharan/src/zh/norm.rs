@@ -44,6 +44,9 @@ pub enum Style {
         /// 幺 for the digit 1 in telephone numbers.
         yao: bool,
     },
+    /// Chotu training-label numbers: digit 2 reads 二 (not 两) as in the
+    /// official Python frontend's deterministic number normaliser.
+    Chotu,
     /// The Mandarin reference voice's readings, a word per group
     /// (space-separated).
     Espeak,
@@ -75,6 +78,8 @@ impl Style {
     fn v(self) -> &'static Var {
         if self.yue() {
             &YUE
+        } else if matches!(self, Style::Chotu) {
+            &CHOTU
         } else {
             &CMN
         }
@@ -105,6 +110,17 @@ struct Var {
 
 const CMN: Var = Var {
     liang: '两',
+    scales: ["", "万", "亿", "万亿", "亿亿"],
+    dian: '点',
+    fu: '负',
+    hao: '号',
+    measures: "个只本张次位条件天点岁种斤米块元分辆把份家台双对头匹口所间座栋层道门节句篇首部棵朵片颗粒杯瓶碗盘箱包袋套项批群支枝根架艘封场届周年月小号",
+};
+
+/// Chotu's training labels use 二 for numeric 2 (二百/二千/二万) rather than
+/// the natural-Mandarin 两 used by `CMN`.
+const CHOTU: Var = Var {
+    liang: '二',
     scales: ["", "万", "亿", "万亿", "亿亿"],
     dian: '点',
     fu: '负',
