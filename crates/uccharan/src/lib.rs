@@ -2009,7 +2009,23 @@ impl Phonemizer {
             // misaki's Chinese front end, as the Kokoro Chinese voices were trained.
             self.want(Lang::Cmn, true);
             let d = self.data[Lang::Cmn.index()].get();
-            let english = |t: &str| self.kokoro_english(t, Lang::EnUs);
+            // Official Chotu mixed-text frontends phonemise each English word
+            // separately; doing it as one span changes function-word stress.
+            // Keep the opt-in Chotu mode word-level for mixed text only.
+            let has_han = text.chars().any(zh::is_han);
+            let english = |t: &str| {
+                if opt.chotu_tone && has_han {
+                    let words: Vec<&str> = t.split_whitespace().collect();
+                    let parts: Vec<String> = words
+                        .iter()
+                        .filter_map(|w| self.kokoro_english(w, Lang::EnUs))
+                        .collect();
+                    if !words.is_empty() && parts.len() == words.len() {
+                        return Some(parts.join(" "));
+                    }
+                }
+                self.kokoro_english(t, Lang::EnUs)
+            };
             return profile::nfd(&zh::misaki(text, d, &english, opt.chotu_tone))
                 .chars()
                 .filter(|c| profile::KOKORO_VOCAB.iter().any(|v| v.0 == *c))
