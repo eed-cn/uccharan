@@ -3,6 +3,7 @@
 //! (`.cargo/config.toml`).
 
 use uccharan::normalize_api::{normalize, NormOptions};
+use uccharan::profile::Profile;
 use uccharan::{Lang, Mode, Normalize, Options, Phonemizer};
 
 fn compat(p: &Phonemizer, text: &str) -> String {
@@ -19,6 +20,29 @@ fn improved(p: &Phonemizer, text: &str) -> String {
     let mut o = Options::new(Lang::Cmn);
     o.mode = Mode::Improved;
     p.phonemize(text, &o)
+}
+
+#[test]
+fn chotu_tone_opt_in_matches_training_conventions() {
+    let p = Phonemizer::new();
+    let mut o = Options::new(Lang::Cmn);
+    o.chotu_tone = true;
+    let k = |t: &str| p.render(t, &o, Profile::Kokoro, true).replace(' ', "");
+    // Third-tone sandhi, 一 before a fourth tone, and official neutral-second.
+    assert_eq!(k("广场"), "kwa↗ŋꭧʰa↓ŋ");
+    assert_eq!(k("一样"), "i↗ja↘ŋ");
+    assert_eq!(k("认识"), "ɻə↘nʂɨ");
+    assert_eq!(k("太阳"), "tʰai↘jaŋ");
+    // official_python keeps kinship second syllables and 第一/统一 full.
+    assert_eq!(k("妈妈"), "ma→ma→");
+    assert_eq!(k("第一"), "ti↘i→");
+    assert_eq!(k("统一"), "tʰʊ↓ŋi→");
+    // Default Kokoro path must not change when the option is off.
+    let base = Phonemizer::new();
+    assert_eq!(
+        base.render("广场", &Options::new(Lang::Cmn), Profile::Kokoro, true),
+        "kwa↓ŋꭧʰa↓ŋ"
+    );
 }
 
 #[test]

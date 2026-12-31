@@ -472,6 +472,11 @@ pub struct Options {
     pub keep_language_flags: bool,
     /// Accent used for Latin-script words inside Hindi text.
     pub embedded_english: Lang,
+    /// Chotu-specific Mandarin tone rules for the Kokoro profile (opt-in).
+    /// Applies the deterministic tone sandhi / neutral-second conventions used
+    /// by the Chotu v13 training labels. Off by default so existing Kokoro
+    /// Mandarin voices keep their reference-compatible readings.
+    pub chotu_tone: bool,
 }
 
 impl Options {
@@ -489,6 +494,7 @@ impl Options {
             } else {
                 Lang::EnGb
             },
+            chotu_tone: false,
         }
     }
 }
@@ -2004,7 +2010,7 @@ impl Phonemizer {
             self.want(Lang::Cmn, true);
             let d = self.data[Lang::Cmn.index()].get();
             let english = |t: &str| self.kokoro_english(t, Lang::EnUs);
-            return profile::nfd(&zh::misaki(text, d, &english))
+            return profile::nfd(&zh::misaki(text, d, &english, opt.chotu_tone))
                 .chars()
                 .filter(|c| profile::KOKORO_VOCAB.iter().any(|v| v.0 == *c))
                 .collect();

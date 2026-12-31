@@ -857,13 +857,118 @@ fn misaki_syllable(syl: &str, tone: u8, out: &mut String) {
 }
 
 /// Mandarin in the symbols Kokoro's Chinese voices were trained on: the
+/// Neutral-second words from the official Python frontend used to generate
+/// the Chotu v13 training labels (see `bilingual_frontend.py`).
+const CHOTU_NEUTRAL_SECOND: &[&str] = &[
+    "认识", "知道", "时候", "朋友", "东西", "事情", "地方", "什么", "怎么", "喜欢", "明白", "告诉",
+    "意思", "关系", "便宜", "清楚", "舒服", "麻烦", "客气", "玻璃", "衣服", "眼睛", "耳朵", "头发",
+    "名字", "声音", "太阳", "月亮", "先生", "学生", "医生", "我们", "你们", "他们", "她们", "它们",
+];
+
+/// Words whose 一 keeps its first tone in the official Python frontend.
+const CHOTU_YI_KEEP_FIRST: &[&str] = &[
+    "第一", "第二", "第三", "统一", "之一", "唯一", "单一", "一一",
+];
+
+/// Apply the official Python frontend's deterministic tone rules to words from
+/// `words_of`. This intentionally mirrors `BilingualFrontend._zh_sandhi_tokens`
+/// (third-tone runs, 一/不 sandhi, `_NEUTRAL_SECOND`, `_YI_KEEP_FIRST`) so the
+/// opt-in Chotu mode can reproduce training-label readings.
+fn chotu_tone_rules(words: &mut [Word]) {
+    for w in words.iter_mut() {
+        if w.syls.len() == 2 && CHOTU_NEUTRAL_SECOND.contains(&w.text.as_str()) {
+            w.syls[1].set_tone(5);
+        }
+    }
+
+    // Entries are per syllable, in reading order, carrying their word index so
+    // run-length rules can see jieba-style word boundaries.
+    let mut entries: Vec<(usize, usize, char)> = Vec::new();
+    for (wi, w) in words.iter().enumerate() {
+        for si in 0..w.syls.len() {
+            let ch = w.chars.get(si).copied().unwrap_or(' ');
+            entries.push((wi, si, ch));
+        }
+    }
+    let tone_of = |w: &[Word], e: (usize, usize, char)| w[e.0].syls[e.1].tone();
+
+    // 不 before a fourth tone becomes rising.
+    for k in 0..entries.len().saturating_sub(1) {
+        if entries[k].2 == '不' && tone_of(words, entries[k + 1]) == 4 {
+            let (wi, si, _) = entries[k];
+            words[wi].syls[si].set_tone(2);
+        }
+    }
+    // 一 before a fourth tone becomes rising; otherwise before tones 1–3 it
+    // becomes falling. Counting/ordinal words are kept by the list above.
+    for k in 0..entries.len().saturating_sub(1) {
+        if entries[k].2 != '一' {
+            continue;
+        }
+        let (wi, si, _) = entries[k];
+        if CHOTU_YI_KEEP_FIRST.contains(&words[wi].text.as_str()) {
+            continue;
+        }
+        match tone_of(words, entries[k + 1]) {
+            4 => words[wi].syls[si].set_tone(2),
+            1 | 2 | 3 => words[wi].syls[si].set_tone(4),
+            _ => {}
+        }
+    }
+    // Third-tone runs: the same word-boundary heuristics as the official
+    // frontend, including the three/four-syllable exceptions.
+    let mut i = 0;
+    while i < entries.len() {
+        if tone_of(words, entries[i]) != 3 {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < entries.len() && tone_of(words, entries[j]) == 3 {
+            j += 1;
+        }
+        let run = j - i;
+        if run == 2 {
+            let (wi, si, _) = entries[i];
+            words[wi].syls[si].set_tone(2);
+        } else if run >= 3 {
+            for k in i..j - 1 {
+                let (wi, si, _) = entries[k];
+                let wi_next = entries[k + 1].0;
+                let mut keep = false;
+                if run == 3 && k == i && wi != wi_next && wi_next == entries[k + 2].0 {
+                    keep = true;
+                }
+                if run >= 4
+                    && k > i
+                    && k + 2 < j
+                    && wi != wi_next
+                    && wi == entries[k - 1].0
+                    && wi_next == entries[k + 2].0
+                {
+                    keep = true;
+                }
+                if !keep {
+                    words[wi].syls[si].set_tone(2);
+                }
+            }
+        }
+        i = j;
+    }
+}
+
 /// output of misaki's Chinese front end as kokoro builds it for Kokoro-82M
 /// (jieba's words, each word's syllables written together with no tone
 /// sandhi beyond the lexical 一 and 不, words separated by spaces,
 /// punctuation as the Western marks). Numbers are read out first. `english`
 /// reads a stretch of Latin letters (misaki passes the letters through,
 /// which a Kokoro voice cannot say).
-pub fn misaki(text: &str, pack: Option<&Data>, english: &dyn Fn(&str) -> Option<String>) -> String {
+pub fn misaki(
+    text: &str,
+    pack: Option<&Data>,
+    english: &dyn Fn(&str) -> Option<String>,
+    chotu_tone: bool,
+) -> String {
     let Some(t) = pack.and_then(Tables::new) else {
         return String::new();
     };
@@ -886,28 +991,64 @@ pub fn misaki(text: &str, pack: Option<&Data>, english: &dyn Fn(&str) -> Option<
                 .iter()
                 .position(|&x| !is_han(x))
                 .map_or(chars.len(), |k| i + k);
-            // No context rules: misaki reads each word by itself.
-            let words = words_of(&t, &chars[i..end]);
-            for (k, w) in words.iter().enumerate() {
-                if k > 0 {
-                    out.push(' ');
-                }
-                let simp: Vec<u16> = w
-                    .chars
-                    .iter()
-                    .map(|&c| u16::try_from(t.simplified(c) as u32).unwrap_or(0))
-                    .collect();
-                if let Some(r) = t.kokoro_reading(&simp) {
-                    for id in r.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])) {
-                        misaki_syllable(t.syllable(id), (id & 7) as u8, &mut out);
+            let mut words = words_of(&t, &chars[i..end]);
+            if chotu_tone {
+                // Start from the readings Kokoro's Chinese voices were trained
+                // on (the ZHKO overrides), then apply the Chotu tone rules.
+                for w in words.iter_mut() {
+                    let simp: Vec<u16> = w
+                        .chars
+                        .iter()
+                        .map(|&c| u16::try_from(t.simplified(c) as u32).unwrap_or(0))
+                        .collect();
+                    if let Some(r) = t.kokoro_reading(&simp) {
+                        let syls: Vec<Syl> = r
+                            .chunks_exact(2)
+                            .map(|b| Syl {
+                                id: u16::from_le_bytes([b[0], b[1]]),
+                                erhua: false,
+                            })
+                            .collect();
+                        if syls.len() == w.chars.len() {
+                            w.syls = syls;
+                        }
                     }
-                    continue;
                 }
-                for syl in &w.syls {
-                    misaki_syllable(t.syllable(syl.id), syl.tone(), &mut out);
-                    if syl.erhua {
-                        // pypinyin reads the suffix as its own syllable.
-                        misaki_syllable("er", 2, &mut out);
+                chotu_tone_rules(&mut words);
+                for (k, w) in words.iter().enumerate() {
+                    if k > 0 {
+                        out.push(' ');
+                    }
+                    for syl in &w.syls {
+                        misaki_syllable(t.syllable(syl.id), syl.tone(), &mut out);
+                        if syl.erhua {
+                            misaki_syllable("er", 2, &mut out);
+                        }
+                    }
+                }
+            } else {
+                // No context rules: misaki reads each word by itself.
+                for (k, w) in words.iter().enumerate() {
+                    if k > 0 {
+                        out.push(' ');
+                    }
+                    let simp: Vec<u16> = w
+                        .chars
+                        .iter()
+                        .map(|&c| u16::try_from(t.simplified(c) as u32).unwrap_or(0))
+                        .collect();
+                    if let Some(r) = t.kokoro_reading(&simp) {
+                        for id in r.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])) {
+                            misaki_syllable(t.syllable(id), (id & 7) as u8, &mut out);
+                        }
+                        continue;
+                    }
+                    for syl in &w.syls {
+                        misaki_syllable(t.syllable(syl.id), syl.tone(), &mut out);
+                        if syl.erhua {
+                            // pypinyin reads the suffix as its own syllable.
+                            misaki_syllable("er", 2, &mut out);
+                        }
                     }
                 }
             }
