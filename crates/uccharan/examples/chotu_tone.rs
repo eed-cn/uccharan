@@ -5,6 +5,7 @@
 
 use std::io::{self, BufRead, Write};
 use uccharan::profile::Profile;
+use uccharan::zh;
 use uccharan::{Lang, Options, Phonemizer};
 
 fn main() {
@@ -18,11 +19,25 @@ fn main() {
         if line.is_empty() {
             continue;
         }
-        let Some((id, text)) = line.split_once('\t') else {
+        let mut cols = line.split('\t');
+        let Some(id) = cols.next() else {
             eprintln!("bad line (expected id<TAB>text): {line}");
             std::process::exit(2);
         };
-        let mut opt = Options::new(Lang::Cmn);
+        let Some(text) = cols.next() else {
+            eprintln!("bad line (expected id<TAB>text): {line}");
+            std::process::exit(2);
+        };
+        let locale = cols.next().unwrap_or("");
+        let has_han = text.chars().any(zh::is_han);
+        // Optional locale override: pure en-GB text can use en-gb while the
+        // default voice-based routing remains unchanged for other callers.
+        let lang = if !has_han && locale.to_ascii_lowercase().starts_with("en-gb") {
+            Lang::EnGb
+        } else {
+            Lang::Cmn
+        };
+        let mut opt = Options::new(lang);
         opt.chotu_tone = chotu;
         let ipa = p.render(text, &opt, Profile::Kokoro, true);
         let _ = writeln!(out, "{id}\t{ipa}");
