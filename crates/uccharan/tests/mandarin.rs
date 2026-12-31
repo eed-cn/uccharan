@@ -37,6 +37,9 @@ fn chotu_tone_opt_in_matches_training_conventions() {
     assert_eq!(k("妈妈"), "ma→ma→");
     assert_eq!(k("第一"), "ti↘i→");
     assert_eq!(k("统一"), "tʰʊ↓ŋi→");
+    // Official English acronym spelling in mixed text.
+    assert!(k("请打开 PDF 文件").contains("pˈidˌiˌɛf"));
+    assert!(k("请用 CPU 和 GPU").contains("sˈipˌijˌu"));
     // Default Kokoro path must not change when the option is off.
     let base = Phonemizer::new();
     assert_eq!(
